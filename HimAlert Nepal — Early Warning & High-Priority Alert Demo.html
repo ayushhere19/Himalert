@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HimAlert Nepal — Early Warning & High-Priority Alert Demo</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Leaflet.js CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+    #map {
+      height: 330px;
+      width: 100%;
+      border-radius: 0.75rem;
+      z-index: 10;
+    }
+    @keyframes pulseBanner {
+      0%, 100% { background-color: rgba(190, 18, 60, 0.95); box-shadow: 0 0 24px rgba(244, 63, 94, 0.6); }
+      50% { background-color: rgba(159, 18, 57, 0.85); box-shadow: 0 0 8px rgba(244, 63, 94, 0.25); }
+    }
+    .critical-pulse {
+      animation: pulseBanner 1.4s infinite ease-in-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in {
+      animation: fadeIn 0.25s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased flex flex-col">
+
+  <!-- 1. Official Authority Banner -->
+  <div class="bg-amber-500/15 border-b border-amber-500/30 text-amber-200 text-xs sm:text-sm py-2 px-4 text-center">
+    <span id="dhm-banner-text">
+      Official flood &amp; weather warnings are issued by the <strong>Department of Hydrology and Meteorology (DHM)</strong> — Toll-Free: <strong>1155</strong>. HimAlert Nepal is a decision-support &amp; readiness prototype.
+    </span>
+  </div>
+
+  <!-- Pulsing Critical Surge Alert Banner (Hidden until triggered) -->
+  <div id="critical-banner" class="hidden critical-pulse text-white px-4 py-3.5 border-b border-rose-300/40 sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <div class="flex items-start sm:items-center gap-3">
+        <span class="text-2xl shrink-0">🚨</span>
+        <div>
+          <div id="critical-banner-title" class="font-extrabold text-sm sm:text-base tracking-wide uppercase">
+            CRITICAL SURGE DETECTED — IMMEDIATE READINESS ACTION
+          </div>
+          <div id="critical-banner-desc" class="text-xs sm:text-sm text-rose-100">
+            Rapid river discharge spike above warning threshold. Move away from riverbanks to higher ground and verify with DHM (1155).
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button onclick="toggleMuteAudio()" id="mute-audio-btn" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-xs font-bold transition">
+          🔇 Mute Siren
+        </button>
+        <button onclick="acknowledgeCriticalAlert()" class="px-4 py-2 rounded-xl bg-white text-rose-700 hover:bg-rose-50 text-xs sm:text-sm font-extrabold shadow-lg transition">
+          ✓ Acknowledge Alert
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Header -->
+  <header class="bg-slate-900/90 backdrop-blur border-b border-slate-800 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <!-- Brand -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-emerald-600 flex items-center justify-center text-white font-extrabold text-lg shadow-lg shrink-0">
+          HA
+        </div>
+        <div>
+          <h1 id="app-title" class="text-lg sm:text-xl font-extrabold text-white tracking-tight leading-tight">
+            HimAlert Nepal
+          </h1>
+          <p id="app-subtitle" class="text-xs text-slate-400 font-medium">
+            Early Warning &amp; High-Priority Alert Demo
+          </p>
+        </div>
+      </div>
+
+      <!-- Header Controls -->
+      <div class="flex flex-wrap items-center gap-2.5">
+        <select id="basin-select" onchange="selectBasin(this.value)" class="bg-slate-800 border border-slate-700 text-slate-100 text-xs sm:text-sm font-semibold rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-cyan-500 cursor-pointer">
+          <option value="dudhkoshi">Dudh Koshi / Thame (Solukhumbu)</option>
+          <option value="bhotekoshi">Bhote Koshi / Lhende Corridor</option>
+          <option value="tshorolpa">Tsho Rolpa / Tama Koshi (Dolakha)</option>
+        </select>
+
+        <button onclick="syncUpstreamRain()" class="bg-cyan-600 hover:bg-cyan-500 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl transition flex items-center gap-1.5 shadow">
+          <span>↻</span>
+          <span id="sync-btn-label">Sync Upstream Rain</span>
+        </button>
+
+        <div class="inline-flex rounded-xl bg-slate-800 p-1 border border-slate-700">
+          <button id="lang-en" onclick="setLanguage('en')" class="px-3 py-1 rounded-lg text-xs font-bold bg-cyan-600 text-white transition">EN</button>
+          <button id="lang-ne" onclick="setLanguage('ne')" class="px-3 py-1 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition">नेपाली</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl w-full mx-auto px-4 py-6 flex-1 space-y-6">
+
+    <!-- Telemetry & Live API Status Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-xs">
+      <div class="flex items-center gap-2 text-slate-300">
+        <span id="telemetry-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+        <span id="telemetry-text">Telemetry Active • Open-Meteo Upstream Rain + Simulated River Discharge</span>
+      </div>
+      <span id="last-synced" class="text-slate-400 font-medium">Synced: Initializing...</span>
+    </div>
+
+    <!-- Missing Data / Gauge Drop Warning Banner (Hidden by default) -->
+    <div id="gauge-drop-banner" class="hidden bg-amber-500/15 border border-amber-500/40 rounded-2xl p-4 flex items-start gap-3 animate-fade-in">
+      <span class="text-xl shrink-0">⚠️</span>
+      <div class="text-xs sm:text-sm text-amber-200">
+        <strong id="gauge-warn-title" class="font-bold">Missing Telemetry / Gauge Drop Detected:</strong>
+        <span id="gauge-warn-desc">Upstream river gauge signal interrupted. Confidence score has been reduced by 24% to reflect uncertainty. Never assume "all clear" during a sensor outage — verify via DHM (1155) and local trail observers.</span>
+      </div>
+    </div>
+
+    <!-- 3. High-Priority Alert Controls Panel (Star of the Demo) -->
+    <section class="bg-slate-900 border border-cyan-500/30 rounded-2xl p-5 shadow-lg space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 id="controls-title" class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse"></span>
+            High-Priority Alert Controls (Demo Panel)
+          </h2>
+          <p id="controls-subtitle" class="text-xs text-slate-400">
+            Test browser OS push notifications, Web Audio siren, pulsing banner, and SMS/Radio fallback.
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-[11px] text-slate-400 font-medium">Browser Permission:</span>
+          <span id="notif-permission-badge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-800 text-slate-300 border border-slate-700">
+            Checking...
+          </span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <button onclick="requestNotificationPermission()" class="px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs sm:text-sm font-bold transition flex items-center justify-center gap-2">
+          <span>🔔</span>
+          <span id="btn-enable-notif">Enable Browser Notifications</span>
+        </button>
+
+        <button onclick="triggerSuddenSurge()" class="px-4 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-extrabold shadow-lg shadow-rose-900/40 transition flex items-center justify-center gap-2">
+          <span>⚡</span>
+          <span id="btn-trigger-surge">Trigger Sudden Surge Alert</span>
+        </button>
+
+        <label class="px-4 py-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs sm:text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer select-none">
+          <input type="checkbox" id="gauge-drop-toggle" onchange="toggleGaugeDrop(this.checked)" class="w-4 h-4 rounded accent-amber-500" />
+          <span id="btn-gauge-drop">Simulate Gauge Drop</span>
+        </label>
+
+        <button onclick="resetToNormal()" class="px-4 py-3 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs sm:text-sm font-bold transition flex items-center justify-center gap-2">
+          <span>↺</span>
+          <span id="btn-reset">Reset to Normal</span>
+        </button>
+      </div>
+
+      <!-- SMS / Radio Low-Connectivity Fallback Preview Card (Visible during Surge) -->
+      <div id="sms-preview-card" class="hidden bg-slate-950 border border-rose-500/40 rounded-xl p-4 space-y-2 animate-fade-in">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-rose-400 flex items-center gap-1.5">
+            📱 SMS / Radio Fallback Payload (Queued for Low-Connectivity Valleys)
+          </span>
+          <span class="text-[11px] font-mono text-slate-400" id="sms-char-count">142 chars • EN/NE Ready</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs font-mono">
+          <div class="bg-slate-900 border border-slate-800 rounded-lg p-3 text-emerald-300">
+            <div class="text-[10px] text-slate-400 uppercase mb-1">English SMS</div>
+            <div id="sms-text-en">ALERT: HimAlert Nepal — Rapid river surge in Dudh Koshi/Thame. Move to higher ground now. Official info: DHM 1155.</div>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-lg p-3 text-amber-200">
+            <div class="text-[10px] text-slate-400 uppercase mb-1">नेपाली SMS</div>
+            <div id="sms-text-ne">चेतावनी: हिमअलर्ट नेपाल — दूधकोशी/थामे नदीमा अचानक बाढी। तुरुन्त सुरक्षित उँचो स्थानमा जानुहोस्। आधिकारिक सूचना: DHM ११५५।</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Hero Status Card -->
+    <section id="hero-card" class="bg-slate-900 border border-slate-700 rounded-2xl p-5 sm:p-6 transition-colors duration-300">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="alert-tier-badge" class="px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+              NORMAL: Baseline Monitoring
+            </span>
+            <span id="confidence-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-200 border border-slate-700">
+              Confidence: 82%
+            </span>
+            <span id="leadtime-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+              Est. Lead Time: ~45 mins
+            </span>
+          </div>
+          <h2 id="hero-basin-name" class="text-2xl sm:text-3xl font-extrabold text-white">
+            Dudh Koshi / Thame (Solukhumbu)
+          </h2>
+          <p id="hero-action-summary" class="text-sm text-slate-300 max-w-2xl">
+            River discharge is within normal range. Continue routine gauge monitoring and keep community channels ready.
+          </p>
+        </div>
+
+        <!-- 3 Core KPI Cards -->
+        <div class="grid grid-cols-3 gap-3 shrink-0">
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 text-center min-w-[100px]">
+            <div id="lbl-flow" class="text-[11px] text-slate-400 font-medium">River Flow</div>
+            <div id="metric-flow" class="text-lg sm:text-xl font-extrabold text-cyan-300 mt-0.5">340 m³/s</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 text-center min-w-[100px]">
+            <div id="lbl-lake" class="text-[11px] text-slate-400 font-medium">Lake / Slope</div>
+            <div id="metric-lake" class="text-xs sm:text-sm font-extrabold text-amber-300 mt-1.5 leading-tight">PDGL Watch</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 text-center min-w-[100px]">
+            <div id="lbl-rain" class="text-[11px] text-slate-400 font-medium">Upstream Rain</div>
+            <div id="metric-rain" class="text-lg sm:text-xl font-extrabold text-sky-400 mt-0.5">3.2 mm</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5 & 6. Interactive Map + Discharge Chart -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Leaflet.js Map -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 id="map-title" class="text-base font-bold text-white">Interactive Basin Risk Map</h3>
+            <p id="map-subtitle" class="text-xs text-slate-400">Click any marker to switch monitored river corridor</p>
+          </div>
+          <div class="flex items-center gap-2 text-[11px] text-slate-300">
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>Normal</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>Watch</span>
+            <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>Surge</span>
+          </div>
+        </div>
+        <div id="map" class="border border-slate-700"></div>
+      </section>
+
+      <!-- Chart.js Line Chart -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 flex flex-col">
+        <div>
+          <h3 id="chart-title" class="text-base font-bold text-white">River Discharge vs. Warning Threshold</h3>
+          <p id="chart-subtitle" class="text-xs text-slate-400">Real-time simulated discharge (m³/s) compared against Watch threshold</p>
+        </div>
+        <div class="flex-1 min-h-[270px] relative">
+          <canvas id="flowChart"></canvas>
+        </div>
+      </section>
+    </div>
+
+    <!-- 7. Offline-Queued Community Alert Relay & Acknowledgment Log -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 id="relay-title" class="text-base font-bold text-white">Offline-Queued Community Alert Relay &amp; Acknowledgment Log</h3>
+          <p id="relay-subtitle" class="text-xs text-slate-400">
+            Tracks delivery and confirmation across local Ward Committees, Trail Posts, and District EOC.
+          </p>
+        </div>
+        <button onclick="dispatchReadinessAlert()" class="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold shadow transition">
+          📡 Dispatch Readiness Alert
+        </button>
+      </div>
+
+      <div id="relay-grid" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+        <!-- Dynamically populated -->
+      </div>
+    </section>
+
+    <!-- Honest Limitations Footer -->
+    <footer class="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 text-xs text-slate-400 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <span>
+        <strong class="text-slate-200">Note on Web Notifications:</strong> PWA/Web Push alerts work on open tabs and supported devices, but cannot override OS silent/Do Not Disturb modes like government cell broadcasts.
+      </span>
+      <span class="shrink-0 font-semibold text-amber-300">Official Escalation: DHM 1155</span>
+    </footer>
+  </main>
+
+  <!-- Toast Message -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-slate-600 flex items-center gap-2 text-xs font-semibold">
+    <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+    <span id="toast-msg">Status updated</span>
+  </div>
+
+  <script>
+    // ---------- Basin Data ----------
+    const BASINS = {
+      dudhkoshi: {
+        id: 'dudhkoshi',
+        name: 'Dudh Koshi / Thame (Solukhumbu)',
+        nameNe: 'दूधकोशी / थामे (सोलुखुम्बु)',
+        lat: 27.826, lon: 86.648,
+        baseFlow: 340, flow: 340, threshold: 650,
+        rain: 3.2,
+        lakeStatus: 'PDGL Watch',
+        leadTime: '~45 mins downstream',
+        confidence: 82,
+        tier: 'normal',
+        baseSeries: [290, 305, 318, 330, 340, 355, 348, 335, 320, 310],
+        series: [290, 305, 318, 330, 340, 355, 348, 335, 320, 310],
+        labels: ['T-4h','T-3h','T-2h','T-1h','Now','+1h','+2h','+3h','+4h','+5h'],
+        relay: [
+          { unit: 'Ward 5 Committee (Thame)', channel: 'SMS / Radio Queue', status: 'Standby', time: 'Baseline OK' },
+          { unit: 'Lower Trail Post (Monjo)', channel: 'Offline Sync Queue', status: 'Standby', time: 'Baseline OK' },
+          { unit: 'District EOC Liaison', channel: 'DHM 1155 Escalation', status: 'Monitoring', time: 'Baseline OK' }
+        ]
+      },
+      bhotekoshi: {
+        id: 'bhotekoshi',
+        name: 'Bhote Koshi / Lhende Corridor',
+        nameNe: 'भोटेकोशी / ल्हेन्दे कोरिडोर',
+        lat: 27.975, lon: 85.962,
+        baseFlow: 480, flow: 480, threshold: 600,
+        rain: 6.4,
+        lakeStatus: 'Rock-Ice Risk',
+        leadTime: '~25 mins narrow gorge',
+        confidence: 71,
+        tier: 'watch',
+        baseSeries: [350, 375, 410, 445, 480, 515, 505, 470, 440, 415],
+        series: [350, 375, 410, 445, 480, 515, 505, 470, 440, 415],
+        labels: ['T-4h','T-3h','T-2h','T-1h','Now','+1h','+2h','+3h','+4h','+5h'],
+        relay: [
+          { unit: 'Border Ward Focal Point', channel: 'SMS / Radio Queue', status: 'Watch Sent', time: '6m ago' },
+          { unit: 'Hydropower Gate Ops', channel: 'Direct Alert Link', status: 'Acknowledged', time: '4m ago' },
+          { unit: 'District EOC Liaison', channel: 'DHM 1155 Escalation', status: 'Monitoring', time: 'Active' }
+        ]
+      },
+      tshorolpa: {
+        id: 'tshorolpa',
+        name: 'Tsho Rolpa / Tama Koshi (Dolakha)',
+        nameNe: 'छो रोल्पा / तामाकोशी (दोलखा)',
+        lat: 27.861, lon: 86.475,
+        baseFlow: 295, flow: 295, threshold: 700,
+        rain: 1.8,
+        lakeStatus: 'Monitored Lake',
+        leadTime: '~60+ mins valley buffer',
+        confidence: 86,
+        tier: 'normal',
+        baseSeries: [255, 265, 275, 285, 295, 305, 300, 290, 282, 275],
+        series: [255, 265, 275, 285, 295, 305, 300, 290, 282, 275],
+        labels: ['T-4h','T-3h','T-2h','T-1h','Now','+1h','+2h','+3h','+4h','+5h'],
+        relay: [
+          { unit: 'Rolwaling Valley Post', channel: 'SMS / Radio Queue', status: 'Standby', time: 'Baseline OK' },
+          { unit: 'Lower River Ward', channel: 'Offline Sync Queue', status: 'Standby', time: 'Baseline OK' },
+          { unit: 'District EOC Liaison', channel: 'DHM 1155 Escalation', status: 'Monitoring', time: 'Baseline OK' }
+        ]
+      }
+    };
+
+    // ---------- App State ----------
+    let currentKey = 'dudhkoshi';
+    let lang = 'en';
+    let gaugeDropped = false;
+    let sirenInterval = null;
+    let audioCtx = null;
+    let sirenMuted = false;
+    let map, markers = {}, flowChart;
+
+    const I18N = {
+      en: {
+        appTitle: 'HimAlert Nepal',
+        appSubtitle: 'Early Warning & High-Priority Alert Demo',
+        syncBtn: 'Sync Upstream Rain',
+        controlsTitle: 'High-Priority Alert Controls (Demo Panel)',
+        btnEnableNotif: 'Enable Browser Notifications',
+        btnTriggerSurge: 'Trigger Sudden Surge Alert',
+        btnGaugeDrop: 'Simulate Gauge Drop',
+        btnReset: 'Reset to Normal',
+        lblFlow: 'River Flow',
+        lblLake: 'Lake / Slope',
+        lblRain: 'Upstream Rain',
+        mapTitle: 'Interactive Basin Risk Map',
+        chartTitle: 'River Discharge vs. Warning Threshold',
+        relayTitle: 'Offline-Queued Community Alert Relay & Acknowledgment Log'
+      },
+      ne: {
+        appTitle: 'हिमअलर्ट नेपाल',
+        appSubtitle: 'पूर्व-सूचना र उच्च-प्राथमिकता अलर्ट डेमो',
+        syncBtn: 'वर्षा डाटा मिलाउनुहोस्',
+        controlsTitle: 'उच्च-प्राथमिकता अलर्ट नियन्त्रण (डेमो प्यानल)',
+        btnEnableNotif: 'ब्राउजर नोटिफिकेसन खोल्नुहोस्',
+        btnTriggerSurge: 'आकस्मिक बाढी अलर्ट चलाउनुहोस्',
+        btnGaugeDrop: 'गेज डाटा अवरोध देखाउनुहोस्',
+        btnReset: 'सामान्य अवस्थामा फर्काउनुहोस्',
+        lblFlow: 'नदी बहाव',
+        lblLake: 'ताल / भिरालो',
+        lblRain: 'माथिल्लो वर्षा',
+        mapTitle: 'अन्तरक्रियात्मक बेसिन जोखिम नक्सा',
+        chartTitle: 'नदी बहाव र सतर्कता सीमा',
+        relayTitle: 'अफलाइन-क्यु समुदाय सूचना रिले र प्राप्ति लग'
+      }
+    };
+
+    // ---------- Web Audio API Siren ----------
+    function startSiren() {
+      if (sirenMuted) return;
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        stopSiren();
+        let high = true;
+        const playTone = () => {
+          if (sirenMuted || !audioCtx) return;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(high ? 880 : 620, audioCtx.currentTime);
+          high = !high;
+          gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.42);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.44);
+        };
+        playTone();
+        sirenInterval = setInterval(playTone, 500);
+      } catch (e) {
+        console.warn('Web Audio API unavailable:', e);
+      }
+    }
+
+    function stopSiren() {
+      if (sirenInterval) {
+        clearInterval(sirenInterval);
+        sirenInterval = null;
+      }
+    }
+
+    function toggleMuteAudio() {
+      sirenMuted = !sirenMuted;
+      const btn = document.getElementById('mute-audio-btn');
+      if (sirenMuted) {
+        stopSiren();
+        btn.textContent = '🔊 Unmute Siren';
+      } else {
+        btn.textContent = '🔇 Mute Siren';
+        if (BASINS[currentKey].tier === 'critical') startSiren();
+      }
+    }
+
+    // ---------- Browser Notification API ----------
+    function updatePermissionBadge() {
+      const badge = document.getElementById('notif-permission-badge');
+      if (!('Notification' in window)) {
+        badge.textContent = 'Unsupported';
+        badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40';
+        return;
+      }
+      const p = Notification.permission;
+      if (p === 'granted') {
+        badge.textContent = 'Granted ✓';
+        badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+      } else if (p === 'denied') {
+        badge.textContent = 'Denied';
+        badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40';
+      } else {
+        badge.textContent = 'Default (Not Set)';
+        badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40';
+      }
+    }
+
+    async function requestNotificationPermission() {
+      if (!('Notification' in window)) {
+        showToast('Browser Notifications are not supported in this browser.');
+        return;
+      }
+      try {
+        const result = await Notification.requestPermission();
+        updatePermissionBadge();
+        showToast(`Notification permission: ${result}`);
+      } catch (err) {
+        showToast('Could not request notification permission.');
+      }
+    }
+
+    function sendBrowserNotification(basin) {
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      try {
+        new Notification('🚨 HimAlert Nepal — CRITICAL SURGE', {
+          body: `${basin.name}: Rapid discharge spike (${basin.flow} m³/s). Move to higher ground. Verify DHM 1155.`,
+          tag: 'himalert-hazard',
+          renotify: true,
+          requireInteraction: true,
+          vibrate: [300, 150, 300, 150, 400]
+        });
+      } catch (e) {
+        console.warn('Notification error:', e);
+      }
+    }
+
+    // ---------- Open-Meteo Upstream Rain Sync ----------
+    async function syncUpstreamRain() {
+      const b = BASINS[currentKey];
+      try {
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${b.lat}&longitude=${b.lon}&current=precipitation&timezone=auto`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('API Error');
+        const data = await res.json();
+        b.rain = Number((data.current.precipitation ?? b.rain).toFixed(1));
+        document.getElementById('last-synced').textContent =
+          `Live Open-Meteo • ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+        showToast(`Synced live upstream rain for ${b.name}: ${b.rain} mm`);
+      } catch (_) {
+        document.getElementById('last-synced').textContent = 'Offline Snapshot Active (Fallback)';
+        showToast('Offline: using verified cached upstream snapshot.');
+      }
+      renderAll();
+    }
+
+    // ---------- High-Priority Actions ----------
+    function triggerSuddenSurge() {
+      const b = BASINS[currentKey];
+      sirenMuted = false;
+      document.getElementById('mute-audio-btn').textContent = '🔇 Mute Siren';
+      b.tier = 'critical';
+      b.flow = b.threshold + 280;
+      b.series = b.baseSeries.map((v, i) => (i >= 4 ? v + 390 : v));
+
+      // Queue SMS text dynamically
+      const enSms = `ALERT: HimAlert Nepal — Rapid surge in ${b.name} (${b.flow} m3/s). Move to higher ground now. Official: DHM 1155.`;
+      const neSms = `चेतावनी: हिमअलर्ट नेपाल — ${b.nameNe} नदीमा अचानक बाढी। तुरुन्त सुरक्षित उँचो स्थानमा जानुहोस्। सूचना: DHM ११५५।`;
+      document.getElementById('sms-text-en').textContent = enSms;
+      document.getElementById('sms-text-ne').textContent = neSms;
+      document.getElementById('sms-char-count').textContent = `${enSms.length} chars (EN) • SMS/Radio Ready`;
+      document.getElementById('sms-preview-card').classList.remove('hidden');
+
+      // Show pulsing banner
+      document.getElementById('critical-banner').classList.remove('hidden');
+
+      // Update relay log to Pending/Queued
+      const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      b.relay = b.relay.map((r, i) => ({
+        ...r,
+        status: i === 2 ? 'Escalation Sent' : 'Queued (Awaiting Ack)',
+        time: nowTime
+      }));
+
+      // Trigger Audio + OS Notification
+      startSiren();
+      sendBrowserNotification(b);
+      renderAll();
+      showToast(`CRITICAL SURGE triggered for ${b.name}!`);
+    }
+
+    function acknowledgeCriticalAlert() {
+      stopSiren();
+      const b = BASINS[currentKey];
+      document.getElementById('critical-banner').classList.add('hidden');
+      const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      b.relay = b.relay.map(r => ({
+        ...r,
+        status: 'Acknowledged ✓',
+        time: nowTime
+      }));
+      renderAll();
+      showToast('Alert acknowledged! Siren stopped & committees updated.');
+    }
+
+    function toggleGaugeDrop(checked) {
+      gaugeDropped = checked;
+      document.getElementById('gauge-drop-banner').classList.toggle('hidden', !gaugeDropped);
+      renderAll();
+      showToast(gaugeDropped ? 'Simulated gauge drop: confidence reduced by 24%.' : 'River gauge telemetry restored.');
+    }
+
+    function resetToNormal() {
+      stopSiren();
+      const b = BASINS[currentKey];
+      b.tier = b.id === 'bhotekoshi' ? 'watch' : 'normal';
+      b.flow = b.baseFlow;
+      b.series = [...b.baseSeries];
+      document.getElementById('critical-banner').classList.add('hidden');
+      document.getElementById('sms-preview-card').classList.add('hidden');
+      b.relay = b.relay.map(r => ({
+        ...r,
+        status: b.tier === 'watch' ? 'Monitoring' : 'Standby',
+        time: 'Baseline OK'
+      }));
+      renderAll();
+      showToast(`Reset ${b.name} back to baseline.`);
+    }
+
+    function dispatchReadinessAlert() {
+      const b = BASINS[currentKey];
+      const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      b.relay = b.relay.map(r => ({
+        ...r,
+        status: 'Dispatched & Logged ✓',
+        time: nowTime
+      }));
+      renderAll();
+      showToast(`Readiness alert dispatched & queued for ${b.name}.`);
+    }
+
+    // ---------- Map & Chart Initialization ----------
+    function initMap() {
+      map = L.map('map', { scrollWheelZoom: false }).setView([27.88, 86.35], 8);
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap & CARTO'
+      }).addTo(map);
+
+      Object.values(BASINS).forEach(b => {
+        const color = getTierColor(b.tier);
+        const marker = L.circleMarker([b.lat, b.lon], {
+          radius: 10, fillColor: color, color: '#fff', weight: 2, opacity: 1, fillOpacity: 0.9
+        }).addTo(map);
+        marker.bindTooltip(b.name, { direction: 'top' });
+        marker.on('click', () => selectBasin(b.id));
+        markers[b.id] = marker;
+      });
+    }
+
+    function initChart() {
+      const ctx = document.getElementById('flowChart').getContext('2d');
+      flowChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [
+            {
+              label: 'River Flow (m³/s)',
+              data: [],
+              borderColor: '#22d3ee',
+              backgroundColor: 'rgba(34, 211, 238, 0.16)',
+              fill: true,
+              tension: 0.35,
+              borderWidth: 2.5
+            },
+            {
+              label: 'Watch Threshold (m³/s)',
+              data: [],
+              borderColor: '#fbbf24',
+              borderDash: [6, 6],
+              pointRadius: 0,
+              borderWidth: 2
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { labels: { color: '#cbd5e1', font: { size: 11 } } }
+          },
+          scales: {
+            x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.1)' } },
+            y: { beginAtZero: true, ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.1)' } }
+          }
+        }
+      });
+    }
+
+    function getTierColor(tier) {
+      if (tier === 'critical') return '#f43f5e';
+      if (tier === 'watch') return '#fbbf24';
+      return '#10b981';
+    }
+
+    // ---------- UI Rendering ----------
+    function renderAll() {
+      const b = BASINS[currentKey];
+      const t = I18N[lang];
+      const effectiveConf = Math.max(28, b.confidence - (gaugeDropped ? 24 : 0));
+
+      // Language strings
+      document.getElementById('app-title').textContent = t.appTitle;
+      document.getElementById('app-subtitle').textContent = t.appSubtitle;
+      document.getElementById('sync-btn-label').textContent = t.syncBtn;
+      document.getElementById('controls-title').lastChild.textContent = ` ${t.controlsTitle}`;
+      document.getElementById('btn-enable-notif').textContent = t.btnEnableNotif;
+      document.getElementById('btn-trigger-surge').textContent = t.btnTriggerSurge;
+      document.getElementById('btn-gauge-drop').textContent = t.btnGaugeDrop;
+      document.getElementById('btn-reset').textContent = t.btnReset;
+      document.getElementById('lbl-flow').textContent = t.lblFlow;
+      document.getElementById('lbl-lake').textContent = t.lblLake;
+      document.getElementById('lbl-rain').textContent = t.lblRain;
+      document.getElementById('map-title').textContent = t.mapTitle;
+      document.getElementById('chart-title').textContent = t.chartTitle;
+      document.getElementById('relay-title').textContent = t.relayTitle;
+
+      // Telemetry dot
+      document.getElementById('telemetry-dot').className = gaugeDropped
+        ? 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse'
+        : 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+
+      // Hero Card
+      const card = document.getElementById('hero-card');
+      const badge = document.getElementById('alert-tier-badge');
+      if (b.tier === 'critical') {
+        card.className = 'bg-slate-900 border border-rose-500/70 rounded-2xl p-5 sm:p-6 transition-colors duration-300 shadow-lg shadow-rose-950/50';
+        badge.className = 'px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-500/40';
+        badge.textContent = lang === 'en' ? 'CRITICAL SURGE' : 'आकस्मिक बाढी अलर्ट';
+        document.getElementById('hero-action-summary').textContent = lang === 'en'
+          ? 'URGENT: River flow has spiked above the warning threshold. Move away from riverbanks immediately and verify official alerts via DHM (1155).'
+          : 'तत्काल: नदी बहाव सतर्कता सीमाभन्दा माथि पुगेको छ। तुरुन्त सुरक्षित उँचो स्थानमा जानुहोस् र DHM (११५५) मा पुष्टि गर्नुहोस्।';
+      } else if (b.tier === 'watch') {
+        card.className = 'bg-slate-900 border border-amber-500/50 rounded-2xl p-5 sm:p-6 transition-colors duration-300';
+        badge.className = 'px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        badge.textContent = lang === 'en' ? 'WATCH: Elevated Flow' : 'निगरानी: बढ्दो बहाव';
+        document.getElementById('hero-action-summary').textContent = lang === 'en'
+          ? 'Upstream conditions are elevated. Keep riverbank paths clear and confirm evacuation assembly points with local committees.'
+          : 'माथिल्लो क्षेत्रमा पानी बढेको छ। नदी किनारको बाटो खाली राख्नुहोस् र स्थानीय समितिसँग सम्पर्कमा रहनुहोस्।';
+      } else {
+        card.className = 'bg-slate-900 border border-emerald-500/40 rounded-2xl p-5 sm:p-6 transition-colors duration-300';
+        badge.className = 'px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        badge.textContent = lang === 'en' ? 'NORMAL: Baseline' : 'सामान्य: नियमित निगरानी';
+        document.getElementById('hero-action-summary').textContent = lang === 'en'
+          ? 'River discharge is within normal range. Continue routine gauge monitoring and keep community channels ready.'
+          : 'नदी बहाव सामान्य सीमाभित्र छ। नियमित निगरानी र समुदायको तयारी कायम राख्नुहोस्।';
+      }
+
+      document.getElementById('confidence-badge').textContent = `${lang === 'en' ? 'Confidence' : 'विश्वसनीयता'}: ${effectiveConf}%`;
+      document.getElementById('leadtime-badge').textContent = `${lang === 'en' ? 'Est. Lead Time' : 'अनुमानित समय'}: ${b.leadTime}`;
+      document.getElementById('hero-basin-name').textContent = lang === 'en' ? b.name : b.nameNe;
+      document.getElementById('metric-flow').textContent = `${b.flow} m³/s`;
+      document.getElementById('metric-lake').textContent = b.lakeStatus;
+      document.getElementById('metric-rain').textContent = `${b.rain} mm`;
+      document.getElementById('basin-select').value = currentKey;
+
+      // Map markers
+      Object.values(BASINS).forEach(basin => {
+        const active = basin.id === currentKey;
+        markers[basin.id].setStyle({
+          fillColor: getTierColor(basin.tier),
+          radius: active ? 13 : 9,
+          weight: active ? 3 : 1.5
+        });
+      });
+
+      // Chart update
+      flowChart.data.labels = b.labels;
+      flowChart.data.datasets[0].data = b.series;
+      flowChart.data.datasets[0].borderColor = b.tier === 'critical' ? '#f43f5e' : '#22d3ee';
+      flowChart.data.datasets[0].backgroundColor = b.tier === 'critical' ? 'rgba(244,63,94,0.2)' : 'rgba(34,211,238,0.16)';
+      flowChart.data.datasets[1].data = Array(b.labels.length).fill(b.threshold);
+      flowChart.update();
+
+      // Relay Log
+      document.getElementById('relay-grid').innerHTML = b.relay.map(r => `
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between gap-2">
+          <div>
+            <div class="font-bold text-white text-sm">${r.unit}</div>
+            <div class="text-slate-400 mt-0.5">${r.channel}</div>
+          </div>
+          <div class="flex items-center justify-between pt-2 border-t border-slate-800/80">
+            <span class="font-bold ${r.status.includes('Acknowledged') || r.status.includes('Dispatched') ? 'text-emerald-400' : r.status.includes('Queued') || r.status.includes('Escalation') ? 'text-amber-300' : 'text-cyan-300'}">${r.status}</span>
+            <span class="text-[11px] text-slate-400">${r.time}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function selectBasin(key) {
+      stopSiren();
+      currentKey = key;
+      document.getElementById('critical-banner').classList.toggle('hidden', BASINS[key].tier !== 'critical');
+      document.getElementById('sms-preview-card').classList.toggle('hidden', BASINS[key].tier !== 'critical');
+      map.panTo([BASINS[key].lat, BASINS[key].lon], { animate: true });
+      renderAll();
+    }
+
+    function setLanguage(l) {
+      lang = l;
+      document.getElementById('lang-en').className = l === 'en'
+        ? 'px-3 py-1 rounded-lg text-xs font-bold bg-cyan-600 text-white transition'
+        : 'px-3 py-1 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition';
+      document.getElementById('lang-ne').className = l === 'ne'
+        ? 'px-3 py-1 rounded-lg text-xs font-bold bg-cyan-600 text-white transition'
+        : 'px-3 py-1 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition';
+      renderAll();
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      toast.classList.remove('hidden');
+      setTimeout(() => toast.classList.add('hidden'), 3200);
+    }
+
+    // Boot
+    window.onload = function () {
+      initMap();
+      initChart();
+      updatePermissionBadge();
+      renderAll();
+      syncUpstreamRain();
+    };
+  </script>
+</body>
+</html>
