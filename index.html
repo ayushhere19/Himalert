@@ -200,6 +200,50 @@
       </div>
     </div>
   </div>
+<!-- Weather, AQI & Work Recommendations Card -->
+<section id="weather-aqi-panel" style="background:#0f172a; color:#f8fafc; padding:1.25rem; border-radius:14px; margin:1.25rem 0; border:1px solid #334155;">
+  <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.75rem; margin-bottom:1rem;">
+    <div>
+      <h2 style="margin:0; font-size:1.2rem;">🌤️ Live Weather, AQI & Work Safety</h2>
+      <small id="wx-updated" style="color:#94a3b8;">Loading live data…</small>
+    </div>
+    <select id="city-select" style="padding:0.45rem 0.75rem; border-radius:8px; background:#1e293b; color:#fff; border:1px solid #475569;">
+      <option value="27.7172,85.3240">Kathmandu</option>
+      <option value="28.2096,83.9856">Pokhara</option>
+      <option value="27.6644,85.3188">Lalitpur (Patan)</option>
+      <option value="26.4525,87.2718">Biratnagar</option>
+      <option value="28.0500,81.6167">Nepalgunj</option>
+      <option value="29.2747,82.1838">Jumla</option>
+    </select>
+  </div>
+
+  <!-- Top Metrics Grid -->
+  <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:0.75rem; margin-bottom:1rem;">
+    <div style="background:#1e293b; padding:0.9rem; border-radius:10px;">
+      <div style="color:#94a3b8; font-size:0.8rem;">Temperature</div>
+      <div id="wx-temp" style="font-size:1.5rem; font-weight:700;">-- °C</div>
+      <div id="wx-cond" style="font-size:0.85rem; color:#cbd5e1;">--</div>
+    </div>
+    <div style="background:#1e293b; padding:0.9rem; border-radius:10px;">
+      <div style="color:#94a3b8; font-size:0.8rem;">Wind & Humidity</div>
+      <div id="wx-wind" style="font-size:1.15rem; font-weight:700;">-- km/h</div>
+      <div id="wx-humidity" style="font-size:0.85rem; color:#cbd5e1;">Humidity: --%</div>
+    </div>
+    <div id="aqi-card" style="background:#1e293b; padding:0.9rem; border-radius:10px; border-left:5px solid #22c55e;">
+      <div style="color:#94a3b8; font-size:0.8rem;">Air Quality (US AQI)</div>
+      <div id="wx-aqi" style="font-size:1.5rem; font-weight:700;">--</div>
+      <div id="wx-aqi-label" style="font-size:0.85rem; font-weight:600;">--</div>
+    </div>
+  </div>
+
+  <!-- Role-Based Work Recommendations -->
+  <h3 style="margin:0.5rem 0 0.75rem; font-size:1rem;">👷 Work Recommendations by Group</h3>
+  <div id="role-recommendations" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.75rem;"></div>
+
+  <p style="margin:0.9rem 0 0; font-size:0.78rem; color:#94a3b8;">
+    Official extreme weather &amp; flood hotline (DHM Nepal): <strong>1155</strong> (Press 1: Weather Forecast, Press 2: Flood Early Warning).
+  </p>
+</section>
 
   <div class="container">
     <header>
@@ -292,6 +336,133 @@
   </div>
 
   <script>
+      const citySelect = document.getElementById('city-select');
+
+  function getWeatherLabel(code) {
+    if (code === 0) return 'Clear Sky';
+    if (code <= 3) return 'Partly Cloudy';
+    if (code === 45 || code === 48) return 'Fog / Haze';
+    if (code >= 51 && code <= 67) return 'Rain / Drizzle';
+    if (code >= 71 && code <= 77) return 'Snowfall';
+    if (code >= 80 && code <= 82) return 'Rain Showers';
+    if (code >= 95) return 'Thunderstorm';
+    return 'Variable';
+  }
+
+  function getAqiInfo(aqi) {
+    if (aqi <= 50) return { label: 'Good', color: '#22c55e', level: 1 };
+    if (aqi <= 100) return { label: 'Moderate', color: '#eab308', level: 2 };
+    if (aqi <= 150) return { label: 'Unhealthy for Sensitive Groups', color: '#f97316', level: 3 };
+    if (aqi <= 200) return { label: 'Unhealthy', color: '#ef4444', level: 4 };
+    if (aqi <= 300) return { label: 'Very Unhealthy', color: '#a855f7', level: 5 };
+    return { label: 'Hazardous', color: '#7f1d1d', level: 6 };
+  }
+
+  function buildRecommendations(temp, wind, code, aqiInfo) {
+    const isRain = (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95;
+    const isCold = temp < 10;
+    const isHot = temp >= 30;
+    const highWind = wind >= 25;
+
+    return [
+      {
+        role: '👷 Outdoor & Construction Workers',
+        tip: aqiInfo.level >= 4
+          ? 'Wear a well-fitted N95/KN95 mask, cut heavy exertion, and rotate shifts indoors where possible.'
+          : isRain
+          ? 'Pause scaffolding/electrical work, wear waterproof gear, and watch for slippery slopes.'
+          : isHot
+          ? 'Hydrate every 20 minutes, take shaded breaks, and shift heavy lifting to early morning.'
+          : isCold
+          ? 'Dress in warm layers and protect hands/feet during morning shifts.'
+          : 'Safe for normal outdoor work. Keep standard PPE and water handy.'
+      },
+      {
+        role: '🎒 Students & Schools',
+        tip: aqiInfo.level >= 4
+          ? 'Move assemblies and sports indoors, keep classroom windows closed during peak haze, and keep asthma relievers accessible.'
+          : aqiInfo.level === 3
+          ? 'Shorten intense outdoor PE for sensitive students and keep play away from traffic/dust.'
+          : isRain
+          ? 'Use indoor break areas and remind students to avoid waterlogged roads and streams.'
+          : 'Normal outdoor classes and play are safe.'
+      },
+      {
+        role: '🛵 Drivers, Riders & Commuters',
+        tip: (code === 45 || code === 48)
+          ? 'Low visibility from fog/haze—use low-beam lights, slow down, and allow extra braking distance.'
+          : isRain || highWind
+          ? 'Slippery roads and crosswinds—avoid steep flood-prone routes and drive slowly.'
+          : aqiInfo.level >= 4
+          ? 'Close car windows and use recirculate mode; motorbike riders should wear a KN95/N95 mask under helmets.'
+          : 'Normal road conditions. Follow standard safety gear.'
+      },
+      {
+        role: '🌾 Farmers & Field Staff',
+        tip: isRain
+          ? 'Delay pesticide/fertilizer spraying and clear drainage channels around fields.'
+          : isCold
+          ? 'Protect sensitive seedlings from morning frost and schedule heavy fieldwork after sunrise.'
+          : aqiInfo.level >= 4
+          ? 'Avoid burning crop residue (worsens air quality) and wear a mask during dusty tasks.'
+          : 'Good conditions for harvesting, weeding, and normal field operations.'
+      },
+      {
+        role: '🏥 Sensitive Groups (Children, Elderly, Asthma)',
+        tip: aqiInfo.level >= 3
+          ? 'Limit outdoor trips, keep doors/windows shut during smoky hours, and run indoor air filtration if available.'
+          : isCold
+          ? 'Keep warm indoors early morning/evening to prevent respiratory irritation.'
+          : 'Normal daily activities are generally safe; follow personal medical plans.'
+      }
+    ];
+  }
+
+  async function loadWeatherAndAqi() {
+    const [lat, lon] = citySelect.value.split(',');
+    const wxUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&timezone=Asia%2FKathmandu`;
+    const aqUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,pm2_5&timezone=Asia%2FKathmandu`;
+
+    try {
+      const [wxRes, aqRes] = await Promise.all([fetch(wxUrl), fetch(aqUrl)]);
+      const wx = await wxRes.json();
+      const aq = await aqRes.json();
+
+      const temp = Math.round(wx.current.temperature_2m);
+      const hum = wx.current.relative_humidity_2m;
+      const wind = Math.round(wx.current.wind_speed_10m);
+      const code = wx.current.weather_code;
+      const aqi = Math.round(aq.current.us_aqi ?? 0);
+      const aqiInfo = getAqiInfo(aqi);
+
+      document.getElementById('wx-temp').textContent = `${temp} °C`;
+      document.getElementById('wx-cond').textContent = getWeatherLabel(code);
+      document.getElementById('wx-wind').textContent = `${wind} km/h`;
+      document.getElementById('wx-humidity').textContent = `Humidity: ${hum}%`;
+
+      document.getElementById('wx-aqi').textContent = aqi;
+      document.getElementById('wx-aqi-label').textContent = aqiInfo.label;
+      document.getElementById('wx-aqi-label').style.color = aqiInfo.color;
+      document.getElementById('aqi-card').style.borderLeftColor = aqiInfo.color;
+
+      const recs = buildRecommendations(temp, wind, code, aqiInfo);
+      document.getElementById('role-recommendations').innerHTML = recs.map(r => `
+        <div style="background:#1e293b; padding:0.85rem; border-radius:10px; border:1px solid #334155;">
+          <div style="font-weight:700; font-size:0.9rem; margin-bottom:0.35rem;">${r.role}</div>
+          <div style="font-size:0.84rem; color:#cbd5e1; line-height:1.45;">${r.tip}</div>
+        </div>
+      `).join('');
+
+      document.getElementById('wx-updated').textContent = `Live • Updated ${new Date().toLocaleTimeString()}`;
+    } catch (e) {
+      document.getElementById('wx-updated').textContent = 'Could not load live weather/AQI right now.';
+    }
+  }
+
+  citySelect.addEventListener('change', loadWeatherAndAqi);
+  loadWeatherAndAqi();
+  setInterval(loadWeatherAndAqi, 300000); // Refresh every 5 min
+
     const FIREBASE_DB_BASE = "https://him-alert-default-rtdb.firebaseio.com";
     const FIREBASE_STATE_URL = `${FIREBASE_DB_BASE}/himalert_state.json`;
 
