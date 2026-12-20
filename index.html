@@ -183,6 +183,29 @@
   </style>
 </head>
 <body>
+  <div style="margin-top:1rem; padding:0.9rem; background:#1e293b; border-radius:10px; border:1px solid #475569;">
+  <div style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center; margin-bottom:0.5rem;">
+    <strong>🤖 AI Safety Advisor</strong>
+    <select id="ai-role" style="padding:0.35rem; border-radius:6px; background:#0f172a; color:#fff; border:1px solid #475569;">
+      <option value="Outdoor & Construction Worker">Construction Worker</option>
+      <option value="Student / School">Student / School</option>
+      <option value="Motorbike Rider / Commuter">Motorbike Rider</option>
+      <option value="Farmer">Farmer</option>
+      <option value="Elderly / Asthma Patient">Sensitive / Asthma</option>
+    </select>
+    <select id="ai-lang" style="padding:0.35rem; border-radius:6px; background:#0f172a; color:#fff; border:1px solid #475569;">
+      <option value="English">English</option>
+      <option value="Nepali">नेपाली (Nepali)</option>
+    </select>
+    <button id="ai-btn" style="padding:0.35rem 0.75rem; border-radius:6px; background:#3b82f6; color:#fff; border:none; cursor:pointer; font-weight:600;">
+      Get Advice
+    </button>
+  </div>
+  <div id="ai-output" style="font-size:0.88rem; color:#cbd5e1; line-height:1.45;">
+    Select your role and click "Get Advice" for live AI safety recommendations.
+  </div>
+</div>
+
   <div class="official-strip">
     <div><strong>Official Warning Authority:</strong> Department of Hydrology and Meteorology (DHM) — Toll-Free <strong>1155</strong></div>
     <div>Prototype Decision-Support View • Always verify official DHM advisories</div>
@@ -990,6 +1013,30 @@
     fetchLiveRain();
     pollFirebaseState();
     setInterval(pollFirebaseState, 2000);
+    document.getElementById('ai-btn').addEventListener('click', async () => {
+  const out = document.getElementById('ai-output');
+  out.textContent = 'Analyzing live conditions…';
+
+  const city = document.getElementById('city-select').selectedOptions[0].text;
+  const temp = document.getElementById('wx-temp').textContent.replace(' °C', '');
+  const aqi = document.getElementById('wx-aqi').textContent;
+  const role = document.getElementById('ai-role').value;
+  const lang = document.getElementById('ai-lang').value;
+  const surgeLevel = window.currentSurgeLevel || 'NORMAL'; // Hook up to your Firebase state variable
+
+  try {
+    const res = await fetch('http://localhost:3000/ai-advisory', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ city, temp, aqi, role, surgeLevel, lang })
+    });
+    const data = await res.json();
+    out.textContent = data.advice || 'Could not generate advice right now.';
+  } catch (err) {
+    out.textContent = 'AI bridge offline (make sure node server.js is running).';
+  }
+});
+
   </script>
 </body>
 </html>
