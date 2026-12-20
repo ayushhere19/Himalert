@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HimAlert Nepal — Operator Surge Controller</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --surface: #121c30;
+      --surface-2: #18253f;
+      --text: #eef3fb;
+      --muted: #9fb0cb;
+      --border: #263757;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px 16px 40px;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    h1 { font-size: 1.35rem; margin-bottom: 4px; }
+    p.sub { color: var(--muted); font-size: 0.9rem; margin-bottom: 14px; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 5px; }
+    select, input, textarea, button {
+      width: 100%;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.92rem;
+    }
+    textarea { min-height: 70px; resize: vertical; }
+    .btn-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button:hover { border-color: var(--accent); }
+    .btn-normal { background: #14532d; border-color: #22c55e; }
+    .btn-watch { background: #78350f; border-color: #f59e0b; }
+    .btn-crit { background: #7f1d1d; border-color: #ef4444; }
+    .btn-primary { background: #0369a1; border-color: #38bdf8; margin-top: 12px; }
+    .note { color: var(--muted); font-size: 0.82rem; margin-top: 10px; }
+    .status-pill {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 0.84rem;
+    }
+    a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Operator Surge Controller (Private Demo View)</h1>
+      <p class="sub">Keep this tab/device to yourself during demos so public viewers only see <a href="./index.html">index.html</a>.</p>
+      <div id="liveStatus" class="status-pill">Current State: Loading...</div>
+
+      <label for="basinSelect">Target River Basin</label>
+      <select id="basinSelect">
+        <option value="dudhkoshi">Dudhkoshi Basin</option>
+        <option value="bhotekoshi">Bhotekoshi Basin</option>
+        <option value="seti">Seti Gandaki Basin</option>
+      </select>
+
+      <label>Alert Level Dispatch</label>
+      <div class="btn-row">
+        <button id="setNormal" class="btn-normal" type="button">Set Normal</button>
+        <button id="setWatch" class="btn-watch" type="button">Trigger Watch</button>
+        <button id="setCritical" class="btn-crit" type="button">Trigger Surge</button>
+      </div>
+
+      <label for="sensorToggle">Telemetry / Gauge Status</label>
+      <select id="sensorToggle">
+        <option value="online">Sensors Online (High Confidence)</option>
+        <option value="offline">Simulate Gauge Drop (Degraded Confidence)</option>
+      </select>
+
+      <label for="customEn">Custom English Alert Override (Optional)</label>
+      <textarea id="customEn" placeholder="Leave blank for automatic basin alert text..."></textarea>
+
+      <label for="customNe">Custom Nepali Alert Override (Optional)</label>
+      <textarea id="customNe" placeholder="नेपाली सन्देश (खाली राखे स्वतः बन्नेछ)..."></textarea>
+
+      <button id="applyBtn" class="btn-primary" type="button">Push Update to Public View</button>
+
+      <p class="note">
+        <strong>Demo Tip:</strong> When opened in the same browser as <code>index.html</code>, state syncs automatically via <code>localStorage</code>. For cross-device sync across separate phones/laptops, wire the state payload to a shared database or tiny backend endpoint. Always pair alerts with official <strong>DHM (1155)</strong> guidance.
+      </p>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "himalert_public_state_v1";
+
+    function readState() {
+      try {
+        return {
+          basin: "dudhkoshi",
+          level: "normal",
+          sensorOnline: true,
+          customEn: "",
+          customNe: "",
+          updatedAt: Date.now(),
+          acks: {},
+          ...(JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"))
+        };
+      } catch {
+        return { basin: "dudhkoshi", level: "normal", sensorOnline: true, customEn: "", customNe: "", updatedAt: Date.now(), acks: {} };
+      }
+    }
+
+    let st = readState();
+
+    function syncForm() {
+      document.getElementById("basinSelect").value = st.basin;
+      document.getElementById("sensorToggle").value = st.sensorOnline ? "online" : "offline";
+      document.getElementById("customEn").value = st.customEn || "";
+      document.getElementById("customNe").value = st.customNe || "";
+      document.getElementById("liveStatus").textContent =
+        `Current State: ${st.basin.toUpperCase()} — ${st.level.toUpperCase()} (${st.sensorOnline ? "Sensors Online" : "Gauge Drop"})`;
+    }
+
+    function pushUpdate(newLevel) {
+      st = {
+        ...readState(),
+        basin: document.getElementById("basinSelect").value,
+        level: newLevel || st.level,
+        sensorOnline: document.getElementById("sensorToggle").value === "online",
+        customEn: document.getElementById("customEn").value.trim(),
+        customNe: document.getElementById("customNe").value.trim(),
+        updatedAt: Date.now()
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(st));
+      syncForm();
+    }
+
+    document.getElementById("setNormal").addEventListener("click", () => pushUpdate("normal"));
+    document.getElementById("setWatch").addEventListener("click", () => pushUpdate("watch"));
+    document.getElementById("setCritical").addEventListener("click", () => pushUpdate("critical"));
+    document.getElementById("applyBtn").addEventListener("click", () => pushUpdate(st.level));
+
+    syncForm();
+  </script>
+</body>
+</html>
